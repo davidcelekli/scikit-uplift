@@ -110,15 +110,11 @@ def make_predictions(binary):
 def test_uplift_curve(binary, test_x_actual, test_y_actual):
     y_true, uplift, treatment = make_predictions(binary)
 
-    if binary == False:
-        with pytest.raises(Exception):
-            x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
-    else:
-        x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
+    x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
 
-        assert_array_almost_equal(x_actual, test_x_actual)
-        assert_array_almost_equal(y_actual, test_y_actual)
-        assert x_actual.shape == y_actual.shape
+    assert_array_almost_equal(x_actual, test_x_actual)
+    assert_array_almost_equal(y_actual, test_y_actual)
+    assert x_actual.shape == y_actual.shape
 
 
 @pytest.mark.parametrize("curve, expected", [
@@ -137,21 +133,12 @@ def test_curve_counts_at_tied_scores(curve, expected):
 
 
 def test_uplift_curve_hard():
-    with pytest.raises(Exception):
-        y_true, uplift, treatment = make_predictions(binary=True)
-        y_true = np.zeros(y_true.shape)
-
+    # A constant target is valid since continuous targets are accepted: it has no uplift anywhere.
+    _, uplift, treatment = make_predictions(binary=True)
+    for constant in (0., 1.):
+        y_true = np.full(len(uplift), constant)
         x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
-
-        assert_array_almost_equal(x_actual, np.array([0, 3]))
-        assert_array_almost_equal(y_actual, np.array([0.0, 0.0]))
-
-        y_true = np.ones(y_true.shape)
-
-        x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
-
-        assert_array_almost_equal(x_actual, np.array([0, 3]))
-        assert_array_almost_equal(y_actual, np.array([0.0, 0.0]))
+        assert_array_almost_equal(y_actual, np.zeros_like(x_actual, dtype=float))
 
 
 @pytest.mark.parametrize(
@@ -299,32 +286,19 @@ def test_uplift_auc_score():
 def test_qini_curve(binary, test_x_actual, test_y_actual):
     y_true, uplift, treatment = make_predictions(binary)
 
-    if binary == False:
-        with pytest.raises(Exception):    
-            x_actual, y_actual = qini_curve(y_true, uplift, treatment)
-    else:
-        x_actual, y_actual = qini_curve(y_true, uplift, treatment)
-        assert_array_almost_equal(x_actual, test_x_actual)
-        assert_array_almost_equal(y_actual, test_y_actual)
-        assert x_actual.shape == y_actual.shape
+    x_actual, y_actual = qini_curve(y_true, uplift, treatment)
+    assert_array_almost_equal(x_actual, test_x_actual)
+    assert_array_almost_equal(y_actual, test_y_actual)
+    assert x_actual.shape == y_actual.shape
 
 
 def test_qini_curve_hard():
-    with pytest.raises(Exception):
-        y_true, uplift, treatment = make_predictions(binary=True)
-        y_true = np.zeros(y_true.shape)
-
+    # A constant target is valid since continuous targets are accepted: it has no uplift anywhere.
+    _, uplift, treatment = make_predictions(binary=True)
+    for constant in (0., 1.):
+        y_true = np.full(len(uplift), constant)
         x_actual, y_actual = qini_curve(y_true, uplift, treatment)
-
-        assert_array_almost_equal(x_actual, np.array([0, 3]))
-        assert_array_almost_equal(y_actual, np.array([0.0, 0.0]))
-
-        y_true = np.ones(y_true.shape)
-
-        x_actual, y_actual = qini_curve(y_true, uplift, treatment)
-
-        assert_array_almost_equal(x_actual, np.array([0, 3]))
-        assert_array_almost_equal(y_actual, np.array([0.0, 0.0]))
+        assert_array_almost_equal(y_actual, np.zeros_like(x_actual, dtype=float))
 
 
 @pytest.mark.parametrize(
@@ -723,3 +697,79 @@ def test_uplift_at_k_bygroup_treatment_message():
 
 			
 			  
+
+
+# Revenue per customer, ranked by score: treatment 30, 10, 0 and control 0, 5, 20.
+REVENUE = np.array([30., 0., 10., 5., 0., 20.])
+REVENUE_TREATMENT = np.array([1, 0, 1, 0, 1, 0])
+REVENUE_SCORES = np.array([6, 5, 4, 3, 2, 1])
+
+
+def test_curves_accept_continuous_outcomes():
+    # Uplift curve: (treatment mean - control mean) * n; a missing group counts as 0.
+    x, y = uplift_curve(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT)
+    assert_array_almost_equal(x, [0, 1, 2, 3, 4, 5, 6])
+    assert_array_almost_equal(y, [0, 30, 60, 60, 70, (40 / 3 - 2.5) * 5, (40 / 3 - 25 / 3) * 6])
+
+    # Qini curve: treatment revenue - control revenue * n_treatment / n_control.
+    x, y = qini_curve(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT)
+    assert_array_almost_equal(x, [0, 1, 2, 3, 4, 5, 6])
+    assert_array_almost_equal(y, [0, 30, 30, 40, 40 - 5 * 2 / 2, 40 - 5 * 3 / 2, 40 - 25 * 3 / 3])
+
+
+def test_uplift_at_k_accepts_continuous_outcomes():
+    # Top 3 overall: treatment 30 and 10, control 0.
+    assert uplift_at_k(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT, strategy='overall', k=.5) == pytest.approx(20)
+    # Top 1 of each group: treatment 30, control 0.
+    assert uplift_at_k(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT, strategy='by_group', k=.5) == pytest.approx(30)
+
+
+def test_uplift_by_percentile_standard_errors_for_continuous_outcomes():
+    df = uplift_by_percentile(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT, bins=2, std=True, total=True)
+
+    # Band 1: treatment 30, 10 and control 0. Band 2: treatment 0 and control 5, 20.
+    assert_array_almost_equal(df['response_rate_treatment'], [20, 0, 40 / 3])
+    assert_array_almost_equal(df['response_rate_control'], [0, 12.5, 25 / 3])
+    assert_array_almost_equal(df['uplift'], [20, -12.5, 5])
+
+    # Standard error of a mean: the variance of the values (divided by n), divided by n again.
+    var_trmnt = [100 / 2, 0, (50 / 3) ** 2 + (10 / 3) ** 2 + (40 / 3) ** 2]
+    var_trmnt[2] /= 3 * 3
+    var_ctrl = [0, 56.25 / 2, ((25 / 3) ** 2 + (10 / 3) ** 2 + (35 / 3) ** 2) / 9]
+    assert_array_almost_equal(df['std_treatment'], np.sqrt(var_trmnt))
+    assert_array_almost_equal(df['std_control'], np.sqrt(var_ctrl))
+    assert_array_almost_equal(df['std_uplift'], np.sqrt(np.add(var_trmnt, var_ctrl)))
+
+    rate, variance, size = response_rate_by_percentile(
+        REVENUE, REVENUE_SCORES, REVENUE_TREATMENT, group='control', bins=2)
+    assert_array_almost_equal(rate, [0, 12.5])
+    assert_array_almost_equal(variance, [0, 56.25 / 2])
+    assert_array_almost_equal(size, [1, 2])
+
+    # Bands weighted by treatment size: (2 * 20 + 1 * -12.5) / 3.
+    assert weighted_average_uplift(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT, bins=2) == pytest.approx(27.5 / 3)
+
+
+def test_binary_standard_errors_keep_the_binomial_formula():
+    y = np.array([1, 0, 1, 1, 0, 0, 1, 0])
+    treatment = np.array([1, 1, 0, 1, 0, 1, 0, 0])
+    scores = np.arange(8)[::-1]
+    rate, variance, size = response_rate_by_percentile(y, scores, treatment, group='treatment', bins=2)
+    np.testing.assert_array_equal(variance, np.multiply(rate, np.divide(1 - rate, size)))
+
+
+@pytest.mark.parametrize("metric", [uplift_auc_score, qini_auc_score])
+def test_normalized_scores_explain_continuous_outcomes(metric):
+    with pytest.raises(ValueError, match="needs binary target.*uplift_curve, qini_curve"):
+        metric(REVENUE, REVENUE_SCORES, REVENUE_TREATMENT)
+
+
+@pytest.mark.parametrize("y_true, message", [
+    ([30., np.nan, 10., 5., 0., 20.], "finite"),
+    ([30., np.inf, 10., 5., 0., 20.], "finite"),
+    (['a', 'b', 'c', 'd', 'e', 'f'], "real numbers"),
+])
+@pytest.mark.parametrize("metric", [uplift_curve, qini_curve])
+def test_continuous_curves_reject_invalid_targets(metric, y_true, message):
+    with pytest.raises(ValueError, match=message):
+        metric(y_true, REVENUE_SCORES, REVENUE_TREATMENT)

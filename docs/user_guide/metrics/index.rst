@@ -23,7 +23,8 @@ the same assignment probability across the evaluation population. See
 
 The metrics on this page use the same information:
 
-* observed binary outcomes, such as a purchase or no purchase;
+* observed outcomes: binary, such as a purchase or no purchase, or continuous,
+  such as revenue per customer;
 * predicted uplift scores, where higher values rank customers as more likely
   to benefit from treatment;
 * treatment assignment, identifying the treatment and control groups.
@@ -128,6 +129,14 @@ estimated standard error is:
 Here, :math:`\hat p` denotes an observed response rate and :math:`N` the group
 size. The plotted error bars show one estimated standard error, not a 95%
 confidence interval.
+
+For a continuous outcome such as revenue, the response rate is the mean outcome
+of the group in the band, and sklift replaces :math:`\hat p(1-\hat p)` with the
+variance of the outcomes in that group,
+:math:`\hat\sigma^2 = \frac{1}{N}\sum_i (y_i - \bar y)^2`. uplift@k, the uplift and
+Qini curves and weighted average uplift accept continuous outcomes too. The
+normalized AUUC and the Qini coefficient need binary outcomes, because they
+divide by the area under the perfect curve.
 
 .. hint::
     In sklift, use :func:`.uplift_by_percentile` with ``bins`` and ``std=True``.

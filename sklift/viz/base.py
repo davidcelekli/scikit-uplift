@@ -2,12 +2,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.utils.validation import check_consistent_length
 
-from ..utils import check_is_binary, check_matplotlib_support
+from ..utils import check_is_binary, check_is_numeric, check_matplotlib_support
 from ..metrics import (
     uplift_curve, perfect_uplift_curve, uplift_auc_score,
     qini_curve, perfect_qini_curve, qini_auc_score,
     treatment_balance_curve, uplift_by_percentile, multi_treatment_qini_curve
 )
+from ..metrics.metrics import _check_binary_target
+
+
+def _is_binary(y_true):
+    try:
+        check_is_binary(y_true)
+    except ValueError:
+        return False
+    return True
 
 
 def plot_uplift_preds(trmnt_preds, ctrl_preds, log=False, bins=100):
@@ -160,7 +169,8 @@ def plot_qini_curve(y_true, uplift, treatment,
     """Plot Qini curves from predictions.
 
     Args:
-        y_true (1d array-like): Ground truth (correct) binary labels.
+        y_true (1d array-like): Ground truth (correct) target values: binary, or continuous
+            such as revenue. Continuous targets need ``perfect=False``.
         uplift (1d array-like): Predicted uplift, as returned by a model.
         treatment (1d array-like): Treatment labels.
         random (bool): Draw a random curve. Default is True.
@@ -189,7 +199,9 @@ def plot_qini_curve(y_true, uplift, treatment,
     check_matplotlib_support('plot_qini_curve')
     check_consistent_length(y_true, uplift, treatment)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
+    if perfect:
+        _check_binary_target(y_true, 'plot_qini_curve with perfect=True')
 
     y_true, uplift, treatment = np.array(y_true), np.array(uplift), np.array(treatment)
     x_actual, y_actual = qini_curve(y_true, uplift, treatment)
@@ -217,7 +229,8 @@ def plot_qini_curve(y_true, uplift, treatment,
         estimator_name=name,
     )
 
-    auc = qini_auc_score(y_true, uplift, treatment, negative_effect)
+    # The normalized area needs the perfect curve, so continuous targets get no score in the label.
+    auc = qini_auc_score(y_true, uplift, treatment, negative_effect) if _is_binary(y_true) else None
 
     return viz.plot(auc, ax=ax, title="AUC", **kwargs)
 
@@ -227,7 +240,8 @@ def plot_uplift_curve(y_true, uplift, treatment,
     """Plot Uplift curves from predictions.
 
     Args:
-        y_true (1d array-like): Ground truth (correct) binary labels.
+        y_true (1d array-like): Ground truth (correct) target values: binary, or continuous
+            such as revenue. Continuous targets need ``perfect=False``.
         uplift (1d array-like): Predicted uplift, as returned by a model.
         treatment (1d array-like): Treatment labels.
         random (bool): Draw a random curve. Default is True.
@@ -253,7 +267,9 @@ def plot_uplift_curve(y_true, uplift, treatment,
     check_matplotlib_support('plot_uplift_curve')
     check_consistent_length(y_true, uplift, treatment)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
+    if perfect:
+        _check_binary_target(y_true, 'plot_uplift_curve with perfect=True')
 
     y_true, uplift, treatment = np.array(y_true), np.array(uplift), np.array(treatment)
     x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
@@ -280,7 +296,7 @@ def plot_uplift_curve(y_true, uplift, treatment,
         estimator_name=name,
     )
 
-    auc = uplift_auc_score(y_true, uplift, treatment)
+    auc = uplift_auc_score(y_true, uplift, treatment) if _is_binary(y_true) else None
 
     return viz.plot(auc, ax=ax, title="AUC", **kwargs)
 
@@ -294,7 +310,7 @@ def plot_uplift_by_percentile(y_true, uplift, treatment, strategy='overall',
     Uplift score is a difference between treatment response rate and control response rate.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (1d array-like): Predicted uplift, as returned by a model.
         treatment (1d array-like): Treatment labels.
         strategy (string, ['overall', 'by_group']): Determines the calculating strategy. Default is 'overall'.
@@ -326,7 +342,7 @@ def plot_uplift_by_percentile(y_true, uplift, treatment, strategy='overall',
 
     check_consistent_length(y_true, uplift, treatment)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
     n_samples = len(y_true)
 
     if strategy not in strategy_methods:

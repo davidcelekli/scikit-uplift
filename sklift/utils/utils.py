@@ -13,6 +13,21 @@ def check_is_binary(array):
                          f"Got values {np.unique(array)}.")
 
 
+def check_is_numeric(array, name='y_true'):
+    """Checker if array consists of finite real numbers, such as revenue or binary outcomes.
+
+    Args:
+        array (1d array-like): Array to check.
+        name (str): Name of the array in the error message.
+    """
+
+    values = np.asarray(array)
+    if values.dtype.kind not in 'biuf':
+        raise ValueError(f"{name} should contain only real numbers. Got dtype {values.dtype}.")
+    if not np.all(np.isfinite(values)):
+        raise ValueError(f"{name} should contain only finite values. Got NaN or infinite values.")
+
+
 def check_matplotlib_support(caller_name):
     """Raise ImportError with detailed error message if mpl is not installed.
     Plot utilities like any of the Display's plotting functions should lazily import

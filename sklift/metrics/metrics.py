@@ -6,7 +6,7 @@ from sklearn.metrics import auc
 from sklearn.utils.validation import check_consistent_length
 from sklearn.metrics import make_scorer
 
-from ..utils import check_is_binary
+from ..utils import check_is_binary, check_is_numeric
 
 
 def _binary_uplift_scores(uplift):
@@ -22,6 +22,19 @@ def _binary_uplift_scores(uplift):
         "score column and evaluate only rows for that treatment (1) and "
         "the control (0)."
     )
+
+
+def _check_binary_target(y_true, caller):
+    """Point users with continuous outcomes to the metrics that support them."""
+    try:
+        check_is_binary(y_true)
+    except ValueError:
+        raise ValueError(
+            f"Input array is not binary. Got values {np.unique(y_true)}. {caller} needs binary "
+            "target values 0 and 1, because it uses the perfect curve, which is defined here only "
+            "for binary outcomes. For continuous outcomes such as revenue, use uplift_curve, "
+            "qini_curve, uplift_at_k or uplift_by_percentile."
+        ) from None
 
 
 def make_uplift_scorer(metric_name, treatment, **kwargs):
@@ -92,7 +105,7 @@ def uplift_curve(y_true, uplift, treatment):
     For computing the area under the Uplift Curve, see :func:`.uplift_auc_score`.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (array-like): One predicted score per sample, with shape
             (n_samples,) or (n_samples, 1).
         treatment (1d array-like): Treatment labels.
@@ -116,7 +129,7 @@ def uplift_curve(y_true, uplift, treatment):
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
 
     y_true, treatment = np.array(y_true), np.array(treatment)
 
@@ -243,7 +256,7 @@ def uplift_auc_score(y_true, uplift, treatment):
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    _check_binary_target(y_true, 'uplift_auc_score')
     y_true, treatment = np.array(y_true), np.array(treatment)
 
     x_actual, y_actual = uplift_curve(y_true, uplift, treatment)
@@ -263,7 +276,7 @@ def qini_curve(y_true, uplift, treatment):
     For computing the area under the Qini Curve, see :func:`.qini_auc_score`.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (array-like): One predicted score per sample, with shape
             (n_samples,) or (n_samples, 1).
         treatment (1d array-like): Treatment labels.
@@ -290,7 +303,7 @@ def qini_curve(y_true, uplift, treatment):
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
     y_true, treatment = np.array(y_true), np.array(treatment)
 
     desc_score_indices = np.argsort(uplift, kind="mergesort")[::-1]
@@ -405,11 +418,10 @@ def qini_auc_score(y_true, uplift, treatment, negative_effect=True):
         Building and assessing uplift model. Direct Marketing Analytics Journal, (3):14–21, 2007.
     """
 
-    # TODO: Add Continuous Outcomes
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    _check_binary_target(y_true, 'qini_auc_score')
     y_true, treatment = np.array(y_true), np.array(treatment)
 
     if not isinstance(negative_effect, bool):
@@ -430,7 +442,7 @@ def uplift_at_k(y_true, uplift, treatment, strategy, k=0.3):
     """Compute uplift at first k observations by uplift of the total sample.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (array-like): One predicted score per sample, with shape
             (n_samples,) or (n_samples, 1).
         treatment (1d array-like): Treatment labels.
@@ -466,7 +478,7 @@ def uplift_at_k(y_true, uplift, treatment, strategy, k=0.3):
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
     y_true, treatment = np.array(y_true), np.array(treatment)
 
     strategy_methods = ['overall', 'by_group']
@@ -542,7 +554,7 @@ def response_rate_by_percentile(y_true, uplift, treatment, group, strategy='over
     """Compute response rate (target mean in the control or treatment group) at each percentile.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (array-like): One predicted score per sample, with shape
             (n_samples,) or (n_samples, 1).
         treatment (1d array-like): Treatment labels.
@@ -570,12 +582,14 @@ def response_rate_by_percentile(y_true, uplift, treatment, group, strategy='over
         response rate at each percentile for control or treatment group,
         variance of the response rate at each percentile,
         group size at each percentile.
+        For continuous targets, the response rate is the target mean and its variance is the
+        variance of the target in the percentile divided by the group size.
     """
 
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
     group_types = ['treatment', 'control']
     strategy_methods = ['overall', 'by_group']
     
@@ -604,16 +618,19 @@ def response_rate_by_percentile(y_true, uplift, treatment, group, strategy='over
         y_true_bin = np.array_split(y_true[order], bins)
         trmnt_bin = np.array_split(treatment[order], bins)
         
-        group_size = np.array([len(y[trmnt == trmnt_flag]) for y, trmnt in zip(y_true_bin, trmnt_bin)])
-        response_rate = np.array([np.mean(y[trmnt == trmnt_flag]) for y, trmnt in zip(y_true_bin, trmnt_bin)])
+        y_group_bin = [y[trmnt == trmnt_flag] for y, trmnt in zip(y_true_bin, trmnt_bin)]
 
     else:  # strategy == 'by_group'
-        y_bin = np.array_split(y_true[order][treatment[order] == trmnt_flag], bins)
-        
-        group_size = np.array([len(y) for y in y_bin])
-        response_rate = np.array([np.mean(y) for y in y_bin])
+        y_group_bin = np.array_split(y_true[order][treatment[order] == trmnt_flag], bins)
 
-    variance = np.multiply(response_rate, np.divide((1 - response_rate), group_size))
+    group_size = np.array([len(y) for y in y_group_bin])
+    response_rate = np.array([np.mean(y) for y in y_group_bin])
+
+    if np.isin(y_true, (0, 1)).all():
+        variance = np.multiply(response_rate, np.divide((1 - response_rate), group_size))
+    else:
+        # The same plug-in estimate as for binary targets, where p * (1 - p) is the variance.
+        variance = np.array([np.var(y) for y in y_group_bin]) / group_size
 
     return response_rate, variance, group_size
 
@@ -625,7 +642,7 @@ def weighted_average_uplift(y_true, uplift, treatment, strategy='overall', bins=
     Weights are sizes of the treatment group by percentile.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (array-like): One predicted score per sample, with shape
             (n_samples,) or (n_samples, 1).
         treatment (1d array-like): Treatment labels.
@@ -648,7 +665,7 @@ def weighted_average_uplift(y_true, uplift, treatment, strategy='overall', bins=
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
 
     strategy_methods = ['overall', 'by_group']
 
@@ -707,7 +724,7 @@ def uplift_by_percentile(y_true, uplift, treatment, strategy='overall',
         - ``std_uplift`` - (optional) uplift standard deviation.
 
     Args:
-        y_true (1d array-like): Correct (true) binary target values.
+        y_true (1d array-like): Correct (true) target values: binary, or continuous such as revenue.
         uplift (array-like): One predicted score per sample, with shape
             (n_samples,) or (n_samples, 1).
         treatment (1d array-like): Treatment labels.
@@ -737,7 +754,7 @@ def uplift_by_percentile(y_true, uplift, treatment, strategy='overall',
     check_consistent_length(y_true, uplift, treatment)
     uplift = _binary_uplift_scores(uplift)
     check_is_binary(treatment)
-    check_is_binary(y_true)
+    check_is_numeric(y_true)
 
     strategy_methods = ['overall', 'by_group']
 

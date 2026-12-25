@@ -245,3 +245,18 @@ def test_plot_treatment_balance_errors():
     _, uplift, treatment = make_predictions()
     with pytest.raises(ValueError):
         plot_treatment_balance_curve(uplift, treatment, winsize=5)
+
+
+def test_curve_plots_accept_continuous_outcomes_without_perfect_curve():
+    revenue = np.array([30., 0., 10., 5., 0., 20.])
+    treatment = np.array([1, 0, 1, 0, 1, 0])
+    scores = np.array([6, 5, 4, 3, 2, 1])
+
+    for plot, curve in [(plot_qini_curve, qini_curve), (plot_uplift_curve, uplift_curve)]:
+        display = plot(revenue, scores, treatment, perfect=False)
+        assert_allclose(display.y_actual, curve(revenue, scores, treatment)[1])
+        with pytest.raises(ValueError, match="perfect=True needs binary target"):
+            plot(revenue, scores, treatment, perfect=True)
+
+    plot_uplift_by_percentile(revenue, scores, treatment, bins=2)
+    plt.close('all')
